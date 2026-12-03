@@ -3,7 +3,7 @@
 "use strict";
 const LIMIT={entities:160,levels:8,rules:80,actions:8,bytes:180000};
 const names=["static","topdown","platform","patrol","vehicle","racer","chase","shooter"];
-const sprites=["auto","robot","knight","ship","slime","gem","star","key","portal","wall","orb","crate","car","turret","potion"];
+const sprites=["auto","robot","knight","ship","slime","gem","star","key","portal","wall","orb","crate","car","turret","potion","muncher","ghost","pellet"];
 const events=["contact","start","tick","key","clear"];
 const ops=["remove","score","health","flag","next","win","lose","velocity"];
 const id=/^[a-zA-Z][a-zA-Z0-9_-]{0,39}$/;
@@ -16,13 +16,14 @@ const str=(v,n,p)=>{if(typeof v!=="string"||v.length<1||v.length>n)fail(p+": inv
 const ident=(v,p)=>{if(typeof v!=="string"||!id.test(v)||["__proto__","constructor","prototype"].includes(v))fail(p+": invalid ID");};
 const clone=o=>JSON.parse(JSON.stringify(o));
 function validate(g){
- obj(g,["version","title","description","width","height","background","gravity","levels","rules","art","audio","race","combat","presentation"],"game");
+ obj(g,["version","title","description","width","height","background","gravity","levels","rules","art","audio","race","combat","presentation","maze"],"game");
  if(g.version!==1)fail("Unsupported version");
  str(g.title,80,"title");str(g.description,1000,"description");num(g.width,320,1280,"width");num(g.height,240,960,"height");num(g.gravity,0,2000,"gravity");if(typeof g.background!=="string"||!colors.test(g.background))fail("background");
  if(g.art!==undefined&&(typeof g.art!=="string"||g.art.length>100000||!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(g.art)))fail("Invalid background art");
  if(g.audio!==undefined&&(typeof g.audio!=="string"||g.audio.length>90000||!/^data:audio\/mpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(g.audio)))fail("Invalid narration");
  if(g.presentation!==undefined){obj(g.presentation,["theme","seed"],"presentation");if(!["neon","forest","space","desert","ice","dungeon"].includes(g.presentation.theme))fail("Invalid theme");num(g.presentation.seed,0,999999,"seed");if(!Number.isInteger(g.presentation.seed))fail("Invalid seed");}
  if(g.race!==undefined){obj(g.race,["laps","radius","checkpoints","handling"],"race");if(g.race.handling!==undefined&&!["classic","arcade"].includes(g.race.handling))fail("Invalid handling");num(g.race.laps,1,10,"laps");if(!Number.isInteger(g.race.laps))fail("laps must be integer");num(g.race.radius,12,80,"radius");arr(g.race.checkpoints,3,16,"checkpoints");for(const p of g.race.checkpoints){obj(p,["x","y"],"checkpoint");num(p.x,16,g.width-16,"checkpoint x");num(p.y,16,g.height-16,"checkpoint y");}for(let i=0;i<g.race.checkpoints.length;i++)for(let j=i+1;j<g.race.checkpoints.length;j++)if(Math.hypot(g.race.checkpoints[i].x-g.race.checkpoints[j].x,g.race.checkpoints[i].y-g.race.checkpoints[j].y)<=g.race.radius*2)fail("Checkpoints overlap");}
+ if(g.maze!==undefined){obj(g.maze,["powerFrames"],"maze");num(g.maze.powerFrames,60,1200,"powerFrames");if(!Number.isInteger(g.maze.powerFrames)||g.race||g.combat)fail("Invalid maze configuration");}
  if(g.combat!==undefined){obj(g.combat,["damage","cooldown","speed","enemyDamage"],"combat");num(g.combat.damage,1,20,"damage");num(g.combat.cooldown,6,180,"cooldown");num(g.combat.speed,60,600,"projectile speed");num(g.combat.enemyDamage,1,10,"enemy damage");}
  arr(g.levels,1,LIMIT.levels,"levels");arr(g.rules,0,LIMIT.rules,"rules");
  const levelIds=new Set();
@@ -35,10 +36,10 @@ function validate(g){
    if(typeof e.color!=="string"||!colors.test(e.color)||!names.includes(e.motion)||typeof e.solid!=="boolean")fail("Invalid entity properties");
    if(e.sprite!==undefined&&!sprites.includes(e.sprite))fail("Invalid sprite");
    if(e.hp!==undefined)num(e.hp,1,50,"hp");if(e.item!==undefined){obj(e.item,["kind","amount"],"item");if(!["heal","boost","shield"].includes(e.item.kind)||!Number.isInteger(e.item.amount))fail("Invalid item");num(e.item.amount,1,9,"item amount");if(e.motion!=="static"||e.solid)fail("Items must be non-solid and static");}
-   if(["vehicle","racer"].includes(e.motion)&&!g.race)fail("Vehicle requires race configuration");if(["chase","shooter"].includes(e.motion)&&!g.combat)fail("Enemy AI requires combat configuration");
+   if(["vehicle","racer"].includes(e.motion)&&!g.race)fail("Vehicle requires race configuration");if(["chase","shooter"].includes(e.motion)&&!g.combat&&!(g.maze&&e.motion==="chase"))fail("Enemy AI requires combat configuration");
    if(["topdown","platform","vehicle"].includes(e.motion))players++;
   }
-  if(players!==1)fail("Each level must have exactly one controllable entity");if(g.race&&!l.entities.some(e=>e.motion==="vehicle"))fail("Race requires a player vehicle in every scene");
+  if(g.maze&&(!l.entities.some(e=>e.tag==="pellet"&&e.motion==="static"&&!e.solid)||!l.entities.some(e=>e.motion==="topdown")))fail("Maze requires pellets and a topdown player");if(players!==1)fail("Each level must have exactly one controllable entity");if(g.race&&!l.entities.some(e=>e.motion==="vehicle"))fail("Race requires a player vehicle in every scene");
  }
  for(const r of g.rules){
   obj(r,["event","a","b","key","every","when","actions"],"rule");if(!events.includes(r.event))fail("Invalid event");
@@ -60,7 +61,7 @@ function parse(s){if(typeof s!=="string"||s.length>LIMIT.bytes)fail("Project too
 const overlap=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const plans=new WeakMap();
-function plan(g){let p=plans.get(g);if(!p){p={contact:g.rules.map((r,i)=>[i,r]).filter(([,r])=>r.event==="contact"),timed:g.rules.filter(r=>["start","tick","key"].includes(r.event)),clear:g.rules.filter(r=>r.event==="clear"),extras:!!(g.race||g.combat||g.levels.some(l=>l.entities.some(e=>e.item)))};plans.set(g,p);}return p;}
+function plan(g){let p=plans.get(g);if(!p){p={contact:g.rules.map((r,i)=>[i,r]).filter(([,r])=>r.event==="contact"),timed:g.rules.filter(r=>["start","tick","key"].includes(r.event)),clear:g.rules.filter(r=>r.event==="clear"),extras:!!(g.race||g.combat||g.maze||g.levels.some(l=>l.entities.some(e=>e.item)))};plans.set(g,p);}return p;}
 function playerOf(s){return s.entities.find(e=>["topdown","platform","vehicle"].includes(e.motion)&&!e.dead);}
 function load(g,level=0,score=0,health=3,inventory={heal:0,boost:0,shield:0}){return {g,level,score,health,flags:Object.create(null),frame:0,status:"playing",entities:g.levels[level].entities.map(e=>({...e,vx:0,vy:0,ground:false,dead:false,dir:1,life:e.hp??2,angle:0,checkpoint:0,laps:0,fireAt:0})),contacts:new Set(),keys:{},inventory:{...inventory},boostUntil:0,shieldUntil:0,damageAt:0,shots:[],fireAt:0,aimX:1,aimY:0};}
 const center=e=>({x:e.x+e.w/2,y:e.y+e.h/2});
@@ -68,7 +69,7 @@ function vector(x,y){const l=Math.hypot(x,y);return l>0?{x:x/l,y:y/l}:{x:0,y:0};
 function near(e,p,r){const c=center(e);return Math.hypot(c.x-p.x,c.y-p.y)<=r;}
 function raceRank(s){const cars=s.entities.filter(e=>!e.dead&&["vehicle","racer"].includes(e.motion));const progress=e=>{const pts=s.g.race.checkpoints,q=pts[e.checkpoint],prev=pts[(e.checkpoint+pts.length-1)%pts.length],a=center(e),dx=q.x-prev.x,dy=q.y-prev.y;return e.laps*pts.length+e.checkpoint+clamp(((a.x-prev.x)*dx+(a.y-prev.y)*dy)/(dx*dx+dy*dy),0,.999);};return cars.sort((a,b)=>progress(b)-progress(a)).findIndex(e=>e.motion==="vehicle")+1;}
 function bumpCars(s){const cars=s.entities.filter(e=>!e.dead&&["vehicle","racer"].includes(e.motion));for(let i=0;i<cars.length;i++)for(let j=i+1;j<cars.length;j++){const a=cars[i],b=cars[j],ac=center(a),bc=center(b),dx=bc.x-ac.x,dy=bc.y-ac.y,dist=Math.hypot(dx,dy),r=(Math.min(a.w,a.h)+Math.min(b.w,b.h))*.43;if(dist>=r)continue;const nx=dist?dx/dist:1,ny=dist?dy/dist:0,push=(r-dist)/2;a.x=clamp(a.x-nx*push,0,s.g.width-a.w);a.y=clamp(a.y-ny*push,0,s.g.height-a.h);b.x=clamp(b.x+nx*push,0,s.g.width-b.w);b.y=clamp(b.y+ny*push,0,s.g.height-b.h);const rel=(a.vx-b.vx)*nx+(a.vy-b.vy)*ny;if(rel>0){a.vx-=nx*rel*.65;a.vy-=ny*rel*.65;b.vx+=nx*rel*.65;b.vy+=ny*rel*.65;}s.bumpFrame=s.frame;}}
-function routeVector(s,e,p,solids){const a=center(e),b=center(p),direct=vector(b.x-a.x,b.y-a.y);if(!s.g.presentation||!solids.length)return direct;
+function routeVector(s,e,p,solids){const a=center(e),b=center(p),direct=vector(b.x-a.x,b.y-a.y);if((!s.g.presentation&&!s.g.maze)||!solids.length)return direct;
  const size=32,cols=Math.ceil(s.g.width/size),rows=Math.ceil(s.g.height/size),cell=(x,y)=>clamp(Math.floor(y/size),0,rows-1)*cols+clamp(Math.floor(x/size),0,cols-1),start=cell(a.x,a.y),goal=cell(b.x,b.y);
  if(!e.route||s.frame-e.routeAt>=18||e.routeGoal!==goal){e.routeAt=s.frame;e.routeGoal=goal;const blocked=new Uint8Array(cols*rows),margin=Math.max(e.w,e.h)/2;for(let i=0;i<blocked.length;i++){const x=(i%cols+.5)*size,y=(Math.floor(i/cols)+.5)*size;blocked[i]=solids.some(w=>w!==e&&x>w.x-margin&&x<w.x+w.w+margin&&y>w.y-margin&&y<w.y+w.h+margin)?1:0;}const parent=new Int32Array(blocked.length).fill(-1),queue=[start];parent[start]=start;for(let k=0;k<queue.length&&parent[goal]===-1;k++){const n=queue[k],x=n%cols,y=Math.floor(n/cols);for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const u=x+dx,v=y+dy,m=v*cols+u;if(u<0||u>=cols||v<0||v>=rows||blocked[m]||parent[m]!==-1)continue;parent[m]=n;queue.push(m);}}e.route=[];if(parent[goal]!==-1){for(let n=goal;n!==start;n=parent[n])e.route.unshift(n);}}
  while(e.route.length){const n=e.route[0],x=(n%cols+.5)*size,y=(Math.floor(n/cols)+.5)*size;if(Math.hypot(x-a.x,y-a.y)<10){e.route.shift();continue;}return vector(x-a.x,y-a.y);}return direct;}
@@ -79,6 +80,12 @@ function extras(s,keys,solids){
  for(const e of s.entities){if(e.dead||!e.item||!overlap(p,e))continue;s.inventory[e.item.kind]=Math.min(99,s.inventory[e.item.kind]+e.item.amount);e.dead=true;}
  if(keys.use&&!s.keys.use){const type=["heal","shield","boost"].includes(keys.itemKind)&&s.inventory[keys.itemKind]>0?keys.itemKind:["heal","shield","boost"].find(k=>s.inventory[k]>0);if(type){s.inventory[type]--;if(type==="heal")s.health=Math.min(100,s.health+1);if(type==="shield")s.shieldUntil=s.frame+300;if(type==="boost")s.boostUntil=s.frame+180;}}
  if(s.g.race){if(s.g.race.handling==="arcade")bumpCars(s);for(const e of s.entities){if(e.dead||!["vehicle","racer"].includes(e.motion))continue;const points=s.g.race.checkpoints;if(near(e,points[e.checkpoint],s.g.race.radius)){e.checkpoint++;if(e.checkpoint===points.length){e.checkpoint=0;e.laps++;if(e.laps>=s.g.race.laps){s.status=e.motion==="vehicle"?"won":"lost";return;}}}}}
+ if(s.g.maze){
+ for(const e of s.entities){if(e.dead||!overlap(p,e))continue;if(e.tag==="pellet"||e.tag==="power"){e.dead=true;s.score+=e.tag==="power"?50:10;if(e.tag==="power")s.powerUntil=s.frame+s.g.maze.powerFrames;}}
+ for(const e of s.entities){if(e.dead||e.motion!=="chase"||!overlap(p,e))continue;if(s.frame<(s.powerUntil||0)){e.dead=true;s.score+=100;}else if(s.frame>=s.damageAt){damage(s,1);s.damageAt=s.frame+180;const spawn=s.g.levels[s.level].entities.find(x=>x.id===e.id);Object.assign(e,{x:spawn.x,y:spawn.y,route:null});}}
+ if(s.status==="playing"&&!s.entities.some(e=>!e.dead&&e.tag==="pellet"))s.status=s.level===s.g.levels.length-1?"won":"next";
+ return;
+ }
  if(!s.g.combat)return;const cfg=s.g.combat;
  if(keys.action&&s.frame>=s.fireAt){shoot(s,p,s.aimX,s.aimY,false);s.fireAt=s.frame+cfg.cooldown;}
  const enemies=s.entities.filter(e=>!e.dead&&["chase","shooter"].includes(e.motion));
@@ -117,7 +124,7 @@ function step(s,keys={}){
   if(e.motion==="vehicle"||e.motion==="racer"){
    let v;if(e.motion==="vehicle")v=vector(Number(!!keys.right)-Number(!!keys.left),Number(!!keys.down)-Number(!!keys.up));else{const target=s.g.race.checkpoints[e.checkpoint],c=center(e);v=vector(target.x-c.x,target.y-c.y);if(s.g.race.handling==="arcade"){const player=playerOf(s);if(player&&Math.hypot(player.x-e.x,player.y-e.y)<65){const away=vector(e.x-player.x,e.y-player.y);v=vector(v.x+away.x*.22,v.y+away.y*.22);}}}
    const pts=s.g.race.checkpoints,c=center(e);let road=Infinity;for(let i=0;i<pts.length;i++){const a=pts[i],b=pts[(i+1)%pts.length],dx=b.x-a.x,dy=b.y-a.y,u=clamp(((c.x-a.x)*dx+(c.y-a.y)*dy)/(dx*dx+dy*dy),0,1);road=Math.min(road,Math.hypot(c.x-a.x-u*dx,c.y-a.y-u*dy));}const speed=e.speed*(e===player&&s.frame<s.boostUntil?1.5:1)*(road>s.g.race.radius?.48:1),blend=s.g.race.handling==="arcade"?(e===player&&keys.action?.035:.085):.11;e.drifting=s.g.race.handling==="arcade"&&e===player&&!!keys.action;e.vx+=(v.x*speed-e.vx)*blend;e.vy+=(v.y*speed-e.vy)*blend;if(Math.hypot(e.vx,e.vy)>1)e.angle=Math.atan2(e.vy,e.vx)+Math.PI/2;if(e===player&&(v.x||v.y)){s.aimX=v.x;s.aimY=v.y;}
-  }else if(e.motion==="chase"||e.motion==="shooter"){if(!player)continue;const a=center(e),b=center(player),v=routeVector(s,e,player,solids),stop=e.motion==="shooter"&&Math.hypot(b.x-a.x,b.y-a.y)<180;e.vx=stop?0:v.x*e.speed;e.vy=stop?0:v.y*e.speed;}
+  }else if(e.motion==="chase"||e.motion==="shooter"){if(!player)continue;const a=center(e),b=center(player),v=s.g.maze&&s.frame<(s.powerUntil||0)?vector(a.x-b.x,a.y-b.y):routeVector(s,e,player,solids),stop=e.motion==="shooter"&&Math.hypot(b.x-a.x,b.y-a.y)<180;e.vx=stop?0:v.x*e.speed;e.vy=stop?0:v.y*e.speed;}
   else if(e.motion==="topdown"||e.motion==="platform"){
    e.vx=(Number(!!keys.right)-Number(!!keys.left))*e.speed*(e.motion==="platform"&&s.frame<s.boostUntil?1.5:1);
    if(p.extras&&e.motion==="platform"&&e.vx!==0){s.aimX=Math.sign(e.vx);s.aimY=0;}if(e.motion==="topdown"){e.vy=(Number(!!keys.down)-Number(!!keys.up))*e.speed;if(p.extras){const v=vector(e.vx,e.vy);if(v.x||v.y){s.aimX=v.x;s.aimY=v.y;}}if(s.frame<s.boostUntil){e.vx*=1.5;e.vy*=1.5;}}
@@ -149,6 +156,9 @@ function drawSprite(ctx,e,frame){
  ctx.fillStyle="#0005";ellipse(ctx,20,37,16,3);ctx.fillStyle=e.color;
  if(type==="wall"){round(ctx,0,0,40,40,2);ctx.fillStyle="#ffffff30";ctx.fillRect(0,0,40,5);ctx.fillStyle="#0004";ctx.fillRect(0,33,40,7);ctx.strokeStyle="#0003";ctx.lineWidth=1;for(let y=12;y<40;y+=12){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(40,y);ctx.stroke();}for(const x of [10,30]){ctx.beginPath();ctx.moveTo(x,12);ctx.lineTo(x,24);ctx.stroke();}}
  else if(type==="robot"||type==="knight"){const bob=walk?Math.sin(phase)*1.5:0;ctx.translate(0,bob);const swing=walk?Math.sin(phase)*2:0;ctx.fillStyle="#23334c";round(ctx,9,29+swing,9,10,2);round(ctx,22,29-swing,9,10,2);ctx.fillStyle=e.color;round(ctx,7,14,26,18,5);ctx.fillStyle="#ffffff65";round(ctx,10,16,20,3,1);ctx.fillStyle=e.color;round(ctx,4,0,32,19,5);ctx.fillStyle="#172231";round(ctx,8,6,24,10,3);ctx.fillStyle="#d9ffed";round(ctx,12,8,5,5,1);round(ctx,23,8,5,5,1);if(type==="knight"){ctx.fillStyle="#ecedf7";poly(ctx,[[4,7],[20,0],[36,7],[32,4],[8,4]]);ctx.fillStyle="#ffffffb0";round(ctx,31,18,5,18,1);}}
+ else if(type==="muncher"){ctx.translate(20,20);ctx.rotate(Math.atan2(e.vy||0,e.vx||.001));const mouth=.14+.48*Math.abs(Math.sin(frame/4));ctx.beginPath();ctx.moveTo(0,0);ctx.arc(0,0,19,mouth,Math.PI*2-mouth);ctx.closePath();ctx.fill();ctx.fillStyle="#152132";ellipse(ctx,1,-10,2.8,2.8);}
+ else if(type==="ghost"){round(ctx,2,2,36,34,15);ctx.fillRect(2,20,36,13);for(let j=0;j<3;j++)ellipse(ctx,8+j*12,34,6,5);ctx.fillStyle="#fff";ellipse(ctx,13,15,6,7);ellipse(ctx,27,15,6,7);ctx.fillStyle="#26334f";ellipse(ctx,15,16,3,4);ellipse(ctx,29,16,3,4);}
+ else if(type==="pellet"){ellipse(ctx,20,20,15,15);ctx.fillStyle="#ffffff66";ellipse(ctx,15,15,5,5);}
  else if(type==="car"){ctx.translate(20,20);ctx.rotate(e.angle||0);ctx.fillStyle="#10141d";for(const x of [-19,11])for(const y of [-14,7])round(ctx,x,y,8,13,2);ctx.fillStyle=e.color;round(ctx,-12,-19,24,38,5);ctx.fillStyle="#253954";round(ctx,-8,-10,16,10,3);ctx.fillStyle="#d6faff";round(ctx,-10,-18,6,4,1);round(ctx,4,-18,6,4,1);ctx.fillStyle="#ed7e62";round(ctx,-10,13,6,4,1);round(ctx,4,13,6,4,1);}
  else if(type==="turret"){ctx.fillStyle=e.color;round(ctx,2,2,36,36,8);ctx.fillStyle="#172536";ellipse(ctx,20,20,11,11);ctx.fillStyle="#bfcfe3";round(ctx,18,0,5,20,2);}
  else if(type==="potion"){ctx.fillStyle="#dce8fa";round(ctx,13,2,14,9,2);ctx.fillStyle=e.color;round(ctx,7,10,26,27,7);ctx.fillStyle="#fff8";round(ctx,10,14,5,10,2);ctx.fillStyle="#fff";ctx.fillRect(18,17,4,13);ctx.fillRect(13,22,14,4);}
@@ -174,7 +184,7 @@ function render(ctx,s,selected=null){const g=s.g,frame=s.frame||0,player=playerO
  if(g.race){ctx.drawImage(roadLayer(ctx,g),0,0,g.width,g.height);const pts=g.race.checkpoints,active=player?.checkpoint??0;ctx.save();pts.forEach((p,i)=>{ctx.fillStyle=i===active?"#c7fa8755":"#e5e9f316";ellipse(ctx,p.x,p.y,g.race.radius*.7,g.race.radius*.7);ctx.fillStyle=i===active?"#e9ffb5":"#cad2da";ctx.font="bold 13px sans-serif";ctx.textAlign="center";ctx.fillText(String(i+1),p.x,p.y+4);});ctx.restore();}
  if(frame&&g.presentation){for(const e of s.entities){if(e.dead||!["vehicle","racer"].includes(e.motion)||Math.hypot(e.vx,e.vy)<15)continue;const a=center(e);for(let i=1;i<=5;i++){ctx.fillStyle=e.drifting?"#e7d5c855":s.boostUntil>frame&&e===player?"#a5f9ff88":"#202a3444";ellipse(ctx,a.x-e.vx*i*.022,a.y-e.vy*i*.022,6-i*.6,4-i*.4);}}}
  for(const shot of s.shots||[]){ctx.fillStyle=shot.enemy?"#ff8192":"#d0fa87";ellipse(ctx,shot.x,shot.y,3,3);}
- for(const e of s.entities){if(e.dead)continue;drawSprite(ctx,e,frame);if(s.g.combat&&["chase","shooter"].includes(e.motion)&&e.life!==undefined){ctx.fillStyle="#111721";ctx.fillRect(e.x,e.y-6,e.w,3);ctx.fillStyle="#f68c8e";ctx.fillRect(e.x,e.y-6,e.w*Math.max(0,e.life/(e.hp??2)),3);}if(s.shieldUntil>s.frame&&["topdown","platform","vehicle"].includes(e.motion)){ctx.strokeStyle="#8bc9ff";ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(e.x+e.w/2,e.y+e.h/2,e.w*.7,e.h*.7,0,0,Math.PI*2);ctx.stroke();}if(e.id===selected){ctx.strokeStyle="#d0fa87";ctx.lineWidth=2;ctx.setLineDash([5,3]);ctx.strokeRect(e.x-3,e.y-3,e.w+6,e.h+6);ctx.setLineDash([]);ctx.font="11px sans-serif";ctx.fillStyle="#fff";ctx.fillText(e.tag,e.x,Math.max(12,e.y-5));}}
+ for(const e of s.entities){if(e.dead)continue;drawSprite(ctx,s.g.maze&&e.motion==="chase"&&s.powerUntil>frame?{...e,color:"#607dff"}:e,frame);if(s.g.combat&&["chase","shooter"].includes(e.motion)&&e.life!==undefined){ctx.fillStyle="#111721";ctx.fillRect(e.x,e.y-6,e.w,3);ctx.fillStyle="#f68c8e";ctx.fillRect(e.x,e.y-6,e.w*Math.max(0,e.life/(e.hp??2)),3);}if(s.shieldUntil>s.frame&&["topdown","platform","vehicle"].includes(e.motion)){ctx.strokeStyle="#8bc9ff";ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(e.x+e.w/2,e.y+e.h/2,e.w*.7,e.h*.7,0,0,Math.PI*2);ctx.stroke();}if(e.id===selected){ctx.strokeStyle="#d0fa87";ctx.lineWidth=2;ctx.setLineDash([5,3]);ctx.strokeRect(e.x-3,e.y-3,e.w+6,e.h+6);ctx.setLineDash([]);ctx.font="11px sans-serif";ctx.fillStyle="#fff";ctx.fillText(e.tag,e.x,Math.max(12,e.y-5));}}
  ctx.restore();
  if(frame&&zoom>1&&g.race){const w=112,h=72,x=g.width-w-12,y=12;ctx.fillStyle="#111721dd";ctx.fillRect(x,y,w,h);ctx.save();ctx.translate(x,y);ctx.scale(w/g.width,h/g.height);ctx.beginPath();g.race.checkpoints.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.strokeStyle="#aab8ca";ctx.lineWidth=20;ctx.stroke();for(const e of s.entities){if(e.dead||!["vehicle","racer"].includes(e.motion))continue;ctx.fillStyle=e.color;ellipse(ctx,e.x+e.w/2,e.y+e.h/2,16,16);}ctx.restore();}
 }
