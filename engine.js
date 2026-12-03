@@ -3,7 +3,7 @@
 "use strict";
 const LIMIT={entities:160,levels:8,rules:80,actions:8,bytes:180000};
 const names=["static","topdown","platform","patrol","vehicle","racer","chase","shooter"];
-const sprites=["auto","robot","knight","ship","slime","gem","star","key","portal","wall","orb","crate","car","turret","potion","muncher","ghost","pellet"];
+const sprites=["auto","robot","knight","ship","slime","gem","star","key","portal","wall","orb","crate","car","turret","potion","muncher","ghost","pellet","coin"];
 const events=["contact","start","tick","key","clear"];
 const ops=["remove","score","health","flag","next","win","lose","velocity"];
 const id=/^[a-zA-Z][a-zA-Z0-9_-]{0,39}$/;
@@ -16,13 +16,14 @@ const str=(v,n,p)=>{if(typeof v!=="string"||v.length<1||v.length>n)fail(p+": inv
 const ident=(v,p)=>{if(typeof v!=="string"||!id.test(v)||["__proto__","constructor","prototype"].includes(v))fail(p+": invalid ID");};
 const clone=o=>JSON.parse(JSON.stringify(o));
 function validate(g){
- obj(g,["version","title","description","width","height","background","gravity","levels","rules","art","audio","race","combat","presentation","maze"],"game");
+ obj(g,["version","title","description","width","height","background","gravity","levels","rules","art","audio","race","combat","presentation","maze","economy"],"game");
  if(g.version!==1)fail("Unsupported version");
  str(g.title,80,"title");str(g.description,1000,"description");num(g.width,320,1280,"width");num(g.height,240,960,"height");num(g.gravity,0,2000,"gravity");if(typeof g.background!=="string"||!colors.test(g.background))fail("background");
  if(g.art!==undefined&&(typeof g.art!=="string"||g.art.length>100000||!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(g.art)))fail("Invalid background art");
  if(g.audio!==undefined&&(typeof g.audio!=="string"||g.audio.length>90000||!/^data:audio\/mpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(g.audio)))fail("Invalid narration");
  if(g.presentation!==undefined){obj(g.presentation,["theme","seed"],"presentation");if(!["neon","forest","space","desert","ice","dungeon"].includes(g.presentation.theme))fail("Invalid theme");num(g.presentation.seed,0,999999,"seed");if(!Number.isInteger(g.presentation.seed))fail("Invalid seed");}
  if(g.race!==undefined){obj(g.race,["laps","radius","checkpoints","handling"],"race");if(g.race.handling!==undefined&&!["classic","arcade"].includes(g.race.handling))fail("Invalid handling");num(g.race.laps,1,10,"laps");if(!Number.isInteger(g.race.laps))fail("laps must be integer");num(g.race.radius,12,80,"radius");arr(g.race.checkpoints,3,16,"checkpoints");for(const p of g.race.checkpoints){obj(p,["x","y"],"checkpoint");num(p.x,16,g.width-16,"checkpoint x");num(p.y,16,g.height-16,"checkpoint y");}for(let i=0;i<g.race.checkpoints.length;i++)for(let j=i+1;j<g.race.checkpoints.length;j++)if(Math.hypot(g.race.checkpoints[i].x-g.race.checkpoints[j].x,g.race.checkpoints[i].y-g.race.checkpoints[j].y)<=g.race.radius*2)fail("Checkpoints overlap");}
+ if(g.economy!==undefined){obj(g.economy,["price","gain"],"economy");num(g.economy.price,1,99,"price");num(g.economy.gain,1,10,"gain");if(!Number.isInteger(g.economy.price)||!Number.isInteger(g.economy.gain))fail("Invalid economy");}
  if(g.maze!==undefined){obj(g.maze,["powerFrames"],"maze");num(g.maze.powerFrames,60,1200,"powerFrames");if(!Number.isInteger(g.maze.powerFrames)||g.race||g.combat)fail("Invalid maze configuration");}
  if(g.combat!==undefined){obj(g.combat,["damage","cooldown","speed","enemyDamage"],"combat");num(g.combat.damage,1,20,"damage");num(g.combat.cooldown,6,180,"cooldown");num(g.combat.speed,60,600,"projectile speed");num(g.combat.enemyDamage,1,10,"enemy damage");}
  arr(g.levels,1,LIMIT.levels,"levels");arr(g.rules,0,LIMIT.rules,"rules");
@@ -61,9 +62,9 @@ function parse(s){if(typeof s!=="string"||s.length>LIMIT.bytes)fail("Project too
 const overlap=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const plans=new WeakMap();
-function plan(g){let p=plans.get(g);if(!p){p={contact:g.rules.map((r,i)=>[i,r]).filter(([,r])=>r.event==="contact"),timed:g.rules.filter(r=>["start","tick","key"].includes(r.event)),clear:g.rules.filter(r=>r.event==="clear"),extras:!!(g.race||g.combat||g.maze||g.levels.some(l=>l.entities.some(e=>e.item)))};plans.set(g,p);}return p;}
+function plan(g){let p=plans.get(g);if(!p){p={contact:g.rules.map((r,i)=>[i,r]).filter(([,r])=>r.event==="contact"),timed:g.rules.filter(r=>["start","tick","key"].includes(r.event)),clear:g.rules.filter(r=>r.event==="clear"),extras:!!(g.race||g.combat||g.maze||g.economy||g.levels.some(l=>l.entities.some(e=>e.item)))};plans.set(g,p);}return p;}
 function playerOf(s){return s.entities.find(e=>["topdown","platform","vehicle"].includes(e.motion)&&!e.dead);}
-function load(g,level=0,score=0,health=3,inventory={heal:0,boost:0,shield:0}){return {g,level,score,health,flags:Object.create(null),frame:0,status:"playing",entities:g.levels[level].entities.map(e=>({...e,vx:0,vy:0,ground:false,dead:false,dir:1,life:e.hp??2,angle:0,checkpoint:0,laps:0,fireAt:0})),contacts:new Set(),keys:{},inventory:{...inventory},boostUntil:0,shieldUntil:0,damageAt:0,shots:[],fireAt:0,aimX:1,aimY:0};}
+function load(g,level=0,score=0,health=3,inventory={heal:0,boost:0,shield:0},wallet={coins:0,upgrades:0}){return {g,level,score,health,flags:Object.create(null),frame:0,status:"playing",entities:g.levels[level].entities.map(e=>({...e,vx:0,vy:0,ground:false,dead:false,dir:1,life:e.hp??2,angle:0,checkpoint:0,laps:0,fireAt:0})),contacts:new Set(),keys:{},inventory:{...inventory},wallet:{...wallet},boostUntil:0,shieldUntil:0,damageAt:0,shots:[],fireAt:0,aimX:1,aimY:0};}
 const center=e=>({x:e.x+e.w/2,y:e.y+e.h/2});
 function vector(x,y){const l=Math.hypot(x,y);return l>0?{x:x/l,y:y/l}:{x:0,y:0};}
 function near(e,p,r){const c=center(e);return Math.hypot(c.x-p.x,c.y-p.y)<=r;}
@@ -77,6 +78,7 @@ function damage(s,n){if(s.frame<s.shieldUntil||s.frame<s.damageAt)return;s.healt
 function shoot(s,from,dx,dy,enemy){if(s.shots.length>=64)return;const v=vector(dx,dy);if(!v.x&&!v.y)return;const p=center(from),speed=s.g.combat.speed;s.shots.push({x:p.x,y:p.y,vx:v.x*speed,vy:v.y*speed,life:120,enemy,owner:from.id});}
 function extras(s,keys,solids){
  const p=playerOf(s);if(!p){s.status="lost";return;}
+ if(s.g.economy){for(const e of s.entities){if(e.dead||e.tag!=="coin"||e.solid||!overlap(p,e))continue;e.dead=true;s.wallet.coins=Math.min(9999,s.wallet.coins+s.g.economy.gain);s.score=clamp(s.score+1,-1e6,1e6);}if(keys.shop&&!s.keys.shop&&s.wallet.coins>=s.g.economy.price&&s.wallet.upgrades<5){s.wallet.coins-=s.g.economy.price;s.wallet.upgrades++;}}
  for(const e of s.entities){if(e.dead||!e.item||!overlap(p,e))continue;s.inventory[e.item.kind]=Math.min(99,s.inventory[e.item.kind]+e.item.amount);e.dead=true;}
  if(keys.use&&!s.keys.use){const type=["heal","shield","boost"].includes(keys.itemKind)&&s.inventory[keys.itemKind]>0?keys.itemKind:["heal","shield","boost"].find(k=>s.inventory[k]>0);if(type){s.inventory[type]--;if(type==="heal")s.health=Math.min(100,s.health+1);if(type==="shield")s.shieldUntil=s.frame+300;if(type==="boost")s.boostUntil=s.frame+180;}}
  if(s.g.race){if(s.g.race.handling==="arcade")bumpCars(s);for(const e of s.entities){if(e.dead||!["vehicle","racer"].includes(e.motion))continue;const points=s.g.race.checkpoints;if(near(e,points[e.checkpoint],s.g.race.radius)){e.checkpoint++;if(e.checkpoint===points.length){e.checkpoint=0;e.laps++;if(e.laps>=s.g.race.laps){s.status=e.motion==="vehicle"?"won":"lost";return;}}}}}
@@ -88,10 +90,10 @@ function extras(s,keys,solids){
  }
  if(!s.g.combat)return;const cfg=s.g.combat;
  if(keys.action&&s.frame>=s.fireAt){shoot(s,p,s.aimX,s.aimY,false);s.fireAt=s.frame+cfg.cooldown;}
- const enemies=s.entities.filter(e=>!e.dead&&["chase","shooter"].includes(e.motion));
+ const enemies=s.entities.filter(e=>!e.dead&&(["chase","shooter"].includes(e.motion)||s.g.race&&e.motion==="racer"));
  for(const e of enemies){if(overlap(p,e))damage(s,cfg.enemyDamage);if(e.motion==="shooter"&&s.frame>=e.fireAt){const a=center(e),b=center(p);if(Math.hypot(b.x-a.x,b.y-a.y)<320){shoot(s,e,b.x-a.x,b.y-a.y,true);e.fireAt=s.frame+Math.max(60,cfg.cooldown*3);}}}
  for(const shot of s.shots){shot.x+=shot.vx/60;shot.y+=shot.vy/60;shot.life--;if(shot.x<0||shot.y<0||shot.x>s.g.width||shot.y>s.g.height){shot.life=0;continue;}const hit=e=>shot.x>=e.x-3&&shot.x<=e.x+e.w+3&&shot.y>=e.y-3&&shot.y<=e.y+e.h+3;
- if(solids.some(e=>!e.dead&&e.id!==shot.owner&&hit(e))){shot.life=0;continue;}if(shot.enemy){if(hit(p)){damage(s,cfg.enemyDamage);shot.life=0;}}else{const target=enemies.find(e=>!e.dead&&hit(e));if(target){target.life-=cfg.damage;if(target.life<=0){target.dead=true;s.score=clamp(s.score+10,-1e6,1e6);}shot.life=0;}}}
+ if(solids.some(e=>!e.dead&&e.id!==shot.owner&&hit(e))){shot.life=0;continue;}if(shot.enemy){if(hit(p)){damage(s,cfg.enemyDamage);shot.life=0;}}else{const target=enemies.find(e=>!e.dead&&hit(e));if(target){if(target.motion==="racer"){target.slowUntil=s.frame+120;s.score=clamp(s.score+5,-1e6,1e6);}else{target.life-=cfg.damage;if(target.life<=0){target.dead=true;s.score=clamp(s.score+10,-1e6,1e6);}}shot.life=0;}}}
  s.shots=s.shots.filter(x=>x.life>0);
 }
 
@@ -113,7 +115,7 @@ function apply(s,r,a,b){if(r.when&&Boolean(s.flags[r.when.flag])!==r.when.equals
  }
 }
 function step(s,keys={}){
- if(s.status==="next")return load(s.g,s.level+1,s.score,s.health,s.inventory);
+ if(s.status==="next")return load(s.g,s.level+1,s.score,s.health,s.inventory,s.wallet);
  if(s.status!=="playing")return s;
  s.frame++;const p=plan(s.g);
  for(const r of p.timed){if(r.event==="start"&&s.frame===1||r.event==="tick"&&s.frame%r.every===0||r.event==="key"&&keys[r.key]&&!s.keys[r.key])apply(s,r);}
@@ -123,11 +125,11 @@ function step(s,keys={}){
   if(e.dead||e.motion==="static")continue;
   if(e.motion==="vehicle"||e.motion==="racer"){
    let v;if(e.motion==="vehicle")v=vector(Number(!!keys.right)-Number(!!keys.left),Number(!!keys.down)-Number(!!keys.up));else{const target=s.g.race.checkpoints[e.checkpoint],c=center(e);v=vector(target.x-c.x,target.y-c.y);if(s.g.race.handling==="arcade"){const player=playerOf(s);if(player&&Math.hypot(player.x-e.x,player.y-e.y)<65){const away=vector(e.x-player.x,e.y-player.y);v=vector(v.x+away.x*.22,v.y+away.y*.22);}}}
-   const pts=s.g.race.checkpoints,c=center(e);let road=Infinity;for(let i=0;i<pts.length;i++){const a=pts[i],b=pts[(i+1)%pts.length],dx=b.x-a.x,dy=b.y-a.y,u=clamp(((c.x-a.x)*dx+(c.y-a.y)*dy)/(dx*dx+dy*dy),0,1);road=Math.min(road,Math.hypot(c.x-a.x-u*dx,c.y-a.y-u*dy));}const speed=e.speed*(e===player&&s.frame<s.boostUntil?1.5:1)*(road>s.g.race.radius?.48:1),blend=s.g.race.handling==="arcade"?(e===player&&keys.action?.035:.085):.11;e.drifting=s.g.race.handling==="arcade"&&e===player&&!!keys.action;e.vx+=(v.x*speed-e.vx)*blend;e.vy+=(v.y*speed-e.vy)*blend;if(Math.hypot(e.vx,e.vy)>1)e.angle=Math.atan2(e.vy,e.vx)+Math.PI/2;if(e===player&&(v.x||v.y)){s.aimX=v.x;s.aimY=v.y;}
+   const pts=s.g.race.checkpoints,c=center(e);let road=Infinity;for(let i=0;i<pts.length;i++){const a=pts[i],b=pts[(i+1)%pts.length],dx=b.x-a.x,dy=b.y-a.y,u=clamp(((c.x-a.x)*dx+(c.y-a.y)*dy)/(dx*dx+dy*dy),0,1);road=Math.min(road,Math.hypot(c.x-a.x-u*dx,c.y-a.y-u*dy));}const speed=e.speed*(e===player?1+.08*s.wallet.upgrades:1)*(e.slowUntil>s.frame?.55:1)*(e===player&&s.frame<s.boostUntil?1.5:1)*(road>s.g.race.radius?.48:1),blend=s.g.race.handling==="arcade"?(e===player&&keys.action?.035:.085):.11;e.drifting=s.g.race.handling==="arcade"&&e===player&&!!keys.action;e.vx+=(v.x*speed-e.vx)*blend;e.vy+=(v.y*speed-e.vy)*blend;if(Math.hypot(e.vx,e.vy)>1)e.angle=Math.atan2(e.vy,e.vx)+Math.PI/2;if(e===player&&(v.x||v.y)){s.aimX=v.x;s.aimY=v.y;}
   }else if(e.motion==="chase"||e.motion==="shooter"){if(!player)continue;const a=center(e),b=center(player),v=s.g.maze&&s.frame<(s.powerUntil||0)?vector(a.x-b.x,a.y-b.y):routeVector(s,e,player,solids),stop=e.motion==="shooter"&&Math.hypot(b.x-a.x,b.y-a.y)<180;e.vx=stop?0:v.x*e.speed;e.vy=stop?0:v.y*e.speed;}
   else if(e.motion==="topdown"||e.motion==="platform"){
-   e.vx=(Number(!!keys.right)-Number(!!keys.left))*e.speed*(e.motion==="platform"&&s.frame<s.boostUntil?1.5:1);
-   if(p.extras&&e.motion==="platform"&&e.vx!==0){s.aimX=Math.sign(e.vx);s.aimY=0;}if(e.motion==="topdown"){e.vy=(Number(!!keys.down)-Number(!!keys.up))*e.speed;if(p.extras){const v=vector(e.vx,e.vy);if(v.x||v.y){s.aimX=v.x;s.aimY=v.y;}}if(s.frame<s.boostUntil){e.vx*=1.5;e.vy*=1.5;}}
+   e.vx=(Number(!!keys.right)-Number(!!keys.left))*e.speed*(1+.08*s.wallet.upgrades)*(e.motion==="platform"&&s.frame<s.boostUntil?1.5:1);
+   if(p.extras&&e.motion==="platform"&&e.vx!==0){s.aimX=Math.sign(e.vx);s.aimY=0;}if(e.motion==="topdown"){e.vy=(Number(!!keys.down)-Number(!!keys.up))*e.speed*(1+.08*s.wallet.upgrades);if(p.extras){const v=vector(e.vx,e.vy);if(v.x||v.y){s.aimX=v.x;s.aimY=v.y;}}if(s.frame<s.boostUntil){e.vx*=1.5;e.vy*=1.5;}}
    else{if((keys.up||keys.action)&&e.ground)e.vy=-Math.min(600,e.speed*1.7);e.vy=Math.min(800,e.vy+s.g.gravity*dt);}
   }else if(e.motion==="patrol")e.vx=e.speed*e.dir;
   const oldX=e.x;e.x=clamp(e.x+e.vx*dt,0,s.g.width-e.w);
@@ -158,6 +160,7 @@ function drawSprite(ctx,e,frame){
  else if(type==="robot"||type==="knight"){const bob=walk?Math.sin(phase)*1.5:0;ctx.translate(0,bob);const swing=walk?Math.sin(phase)*2:0;ctx.fillStyle="#23334c";round(ctx,9,29+swing,9,10,2);round(ctx,22,29-swing,9,10,2);ctx.fillStyle=e.color;round(ctx,7,14,26,18,5);ctx.fillStyle="#ffffff65";round(ctx,10,16,20,3,1);ctx.fillStyle=e.color;round(ctx,4,0,32,19,5);ctx.fillStyle="#172231";round(ctx,8,6,24,10,3);ctx.fillStyle="#d9ffed";round(ctx,12,8,5,5,1);round(ctx,23,8,5,5,1);if(type==="knight"){ctx.fillStyle="#ecedf7";poly(ctx,[[4,7],[20,0],[36,7],[32,4],[8,4]]);ctx.fillStyle="#ffffffb0";round(ctx,31,18,5,18,1);}}
  else if(type==="muncher"){ctx.translate(20,20);ctx.rotate(Math.atan2(e.vy||0,e.vx||.001));const mouth=.14+.48*Math.abs(Math.sin(frame/4));ctx.beginPath();ctx.moveTo(0,0);ctx.arc(0,0,19,mouth,Math.PI*2-mouth);ctx.closePath();ctx.fill();ctx.fillStyle="#152132";ellipse(ctx,1,-10,2.8,2.8);}
  else if(type==="ghost"){round(ctx,2,2,36,34,15);ctx.fillRect(2,20,36,13);for(let j=0;j<3;j++)ellipse(ctx,8+j*12,34,6,5);ctx.fillStyle="#fff";ellipse(ctx,13,15,6,7);ellipse(ctx,27,15,6,7);ctx.fillStyle="#26334f";ellipse(ctx,15,16,3,4);ellipse(ctx,29,16,3,4);}
+ else if(type==="coin"){ctx.fillStyle="#9f6c23";ellipse(ctx,20,21,15,17);ctx.fillStyle="#f6c85b";ellipse(ctx,20,18,13,15);ctx.strokeStyle="#fff0a6";ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(20,18,9,11,0,0,Math.PI*2);ctx.stroke();ctx.fillStyle="#9f6c23";ctx.fillRect(18,10,4,16);}
  else if(type==="pellet"){ellipse(ctx,20,20,15,15);ctx.fillStyle="#ffffff66";ellipse(ctx,15,15,5,5);}
  else if(type==="car"){ctx.translate(20,20);ctx.rotate(e.angle||0);ctx.fillStyle="#10141d";for(const x of [-19,11])for(const y of [-14,7])round(ctx,x,y,8,13,2);ctx.fillStyle=e.color;round(ctx,-12,-19,24,38,5);ctx.fillStyle="#253954";round(ctx,-8,-10,16,10,3);ctx.fillStyle="#d6faff";round(ctx,-10,-18,6,4,1);round(ctx,4,-18,6,4,1);ctx.fillStyle="#ed7e62";round(ctx,-10,13,6,4,1);round(ctx,4,13,6,4,1);}
  else if(type==="turret"){ctx.fillStyle=e.color;round(ctx,2,2,36,36,8);ctx.fillStyle="#172536";ellipse(ctx,20,20,11,11);ctx.fillStyle="#bfcfe3";round(ctx,18,0,5,20,2);}
@@ -184,7 +187,8 @@ function render(ctx,s,selected=null){const g=s.g,frame=s.frame||0,player=playerO
  if(g.race){ctx.drawImage(roadLayer(ctx,g),0,0,g.width,g.height);const pts=g.race.checkpoints,active=player?.checkpoint??0;ctx.save();pts.forEach((p,i)=>{ctx.fillStyle=i===active?"#c7fa8755":"#e5e9f316";ellipse(ctx,p.x,p.y,g.race.radius*.7,g.race.radius*.7);ctx.fillStyle=i===active?"#e9ffb5":"#cad2da";ctx.font="bold 13px sans-serif";ctx.textAlign="center";ctx.fillText(String(i+1),p.x,p.y+4);});ctx.restore();}
  if(frame&&g.presentation){for(const e of s.entities){if(e.dead||!["vehicle","racer"].includes(e.motion)||Math.hypot(e.vx,e.vy)<15)continue;const a=center(e);for(let i=1;i<=5;i++){ctx.fillStyle=e.drifting?"#e7d5c855":s.boostUntil>frame&&e===player?"#a5f9ff88":"#202a3444";ellipse(ctx,a.x-e.vx*i*.022,a.y-e.vy*i*.022,6-i*.6,4-i*.4);}}}
  for(const shot of s.shots||[]){ctx.fillStyle=shot.enemy?"#ff8192":"#d0fa87";ellipse(ctx,shot.x,shot.y,3,3);}
- for(const e of s.entities){if(e.dead)continue;drawSprite(ctx,s.g.maze&&e.motion==="chase"&&s.powerUntil>frame?{...e,color:"#607dff"}:e,frame);if(s.g.combat&&["chase","shooter"].includes(e.motion)&&e.life!==undefined){ctx.fillStyle="#111721";ctx.fillRect(e.x,e.y-6,e.w,3);ctx.fillStyle="#f68c8e";ctx.fillRect(e.x,e.y-6,e.w*Math.max(0,e.life/(e.hp??2)),3);}if(s.shieldUntil>s.frame&&["topdown","platform","vehicle"].includes(e.motion)){ctx.strokeStyle="#8bc9ff";ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(e.x+e.w/2,e.y+e.h/2,e.w*.7,e.h*.7,0,0,Math.PI*2);ctx.stroke();}if(e.id===selected){ctx.strokeStyle="#d0fa87";ctx.lineWidth=2;ctx.setLineDash([5,3]);ctx.strokeRect(e.x-3,e.y-3,e.w+6,e.h+6);ctx.setLineDash([]);ctx.font="11px sans-serif";ctx.fillStyle="#fff";ctx.fillText(e.tag,e.x,Math.max(12,e.y-5));}}
+ for(const e of s.entities){if(e.dead)continue;if(g.presentation&&!e.solid&&e.w>=16){ctx.fillStyle="#00000035";ellipse(ctx,e.x+e.w/2+3,e.y+e.h*.85+4,e.w*.48,e.h*.18);}drawSprite(ctx,s.g.maze&&e.motion==="chase"&&s.powerUntil>frame?{...e,color:"#607dff"}:e,frame);if(s.g.combat&&["chase","shooter"].includes(e.motion)&&e.life!==undefined){ctx.fillStyle="#111721";ctx.fillRect(e.x,e.y-6,e.w,3);ctx.fillStyle="#f68c8e";ctx.fillRect(e.x,e.y-6,e.w*Math.max(0,e.life/(e.hp??2)),3);}if(s.shieldUntil>s.frame&&["topdown","platform","vehicle"].includes(e.motion)){ctx.strokeStyle="#8bc9ff";ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(e.x+e.w/2,e.y+e.h/2,e.w*.7,e.h*.7,0,0,Math.PI*2);ctx.stroke();}if(e.id===selected){ctx.strokeStyle="#d0fa87";ctx.lineWidth=2;ctx.setLineDash([5,3]);ctx.strokeRect(e.x-3,e.y-3,e.w+6,e.h+6);ctx.setLineDash([]);ctx.font="11px sans-serif";ctx.fillStyle="#fff";ctx.fillText(e.tag,e.x,Math.max(12,e.y-5));}}
+ if(g.presentation&&frame&&player&&s.score>0){const n=Math.min(10,s.score),c=center(player);for(let j=0;j<n;j++){const angle=j*2.399963+frame*.025,r=18+(frame+j*13)%28;ctx.fillStyle="#d8ff9d28";ellipse(ctx,c.x+Math.cos(angle)*r,c.y+Math.sin(angle)*r,2,2);}}
  ctx.restore();
  if(frame&&zoom>1&&g.race){const w=112,h=72,x=g.width-w-12,y=12;ctx.fillStyle="#111721dd";ctx.fillRect(x,y,w,h);ctx.save();ctx.translate(x,y);ctx.scale(w/g.width,h/g.height);ctx.beginPath();g.race.checkpoints.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.strokeStyle="#aab8ca";ctx.lineWidth=20;ctx.stroke();for(const e of s.entities){if(e.dead||!["vehicle","racer"].includes(e.motion))continue;ctx.fillStyle=e.color;ellipse(ctx,e.x+e.w/2,e.y+e.h/2,16,16);}ctx.restore();}
 }

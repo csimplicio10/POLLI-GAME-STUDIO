@@ -13,3 +13,5 @@
 .canvas-shell{position:relative}.game-overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#0a101bc9;color:#e5ffa8;text-align:center;border-radius:12px}.game-overlay strong{font-size:clamp(28px,7vw,58px);letter-spacing:-.05em}.game-overlay span{font-size:14px;color:#e2ecff}.game-overlay button{min-width:110px}.controller-right button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
 
 .action-button{padding:0 3px;font-size:12px;flex-shrink:0;white-space:nowrap}.controller-right{min-width:0}
+
+#proposalPreview{width:100%;height:auto;max-height:240px;object-fit:contain;border-radius:10px;background:#111721;margin-bottom:10px} #recoverDraft{font-size:13px}

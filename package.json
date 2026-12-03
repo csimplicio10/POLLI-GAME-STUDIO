@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "test": "node --test engine.test.cjs",
-    "test:browser": "node browser.test.cjs",
+    "test": "node --test engine.test.cjs release.test.cjs",
+    "test:browser": "node browser.test.cjs && node release.browser.cjs",
     "start": "node serve.cjs"
   },
   "devDependencies": {
