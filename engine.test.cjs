@@ -25,3 +25,7 @@ test("no mutation of game input",()=>{const g=copy(),before=JSON.stringify(g);E.
 test("remote media URLs and SVG rejected",()=>{const g=copy();g.art="https://example.com/art.svg";assert.throws(()=>E.validate(g));g.art="data:image/svg+xml;base64,AAAA";assert.throws(()=>E.validate(g));});
 test("media payloads restricted to expected data formats",()=>{const g=copy();g.art="data:image/jpeg;base64,AAAA";g.audio="data:audio/mpeg;base64,AAAA";assert.deepEqual(E.validate(g),g);g.audio="data:text/html;base64,AAAA";assert.throws(()=>E.validate(g));});
 test("array colors rejected",()=>{const g=copy();g.background=["#142438"];assert.throws(()=>E.validate(g));});
+
+test("all three demos validate and sprite choice is preserved",()=>{assert.equal(Object.keys(D).length,3);for(const g of Object.values(D))assert.deepEqual(E.decode(E.encode(g)),g);assert.equal(D.orbit.levels[0].entities[0].sprite,"ship")});
+test("unknown sprites rejected",()=>{const g=copy();g.levels[0].entities[0].sprite="https://example.com/a.png";assert.throws(()=>E.validate(g));});
+test("survival demo can win after timed objective",()=>{const s=E.simulate(D.orbit,1200,i=>({up:i<60}));assert.equal(s.status,"won");assert.equal(s.score,20)});
