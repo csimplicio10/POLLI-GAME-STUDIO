@@ -9,3 +9,7 @@
 .inventory label{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin:5px 0 0}.inventory select{font-size:12px;padding:5px 8px}.inventory span{overflow-wrap:anywhere}
 
 .free-lane{display:grid;gap:8px;padding:12px;border:1px solid #566844;border-radius:12px;background:#d0fa8708}.free-lane p{margin:2px 0}.fallback-option{display:flex;gap:8px;align-items:flex-start;line-height:1.4}.fallback-option input{margin-top:3px;flex-shrink:0}#freeStatus{color:var(--accent);font-size:12px;overflow-wrap:anywhere;white-space:pre-wrap}#freeStatus:empty{display:none}#localGenerate{font-size:12px;background:transparent}.free-lane .action-row{width:100%}.free-lane .action-row button:first-child{flex:1}#advancedOptions .toolbar{margin-top:8px}
+
+.canvas-shell{position:relative}.game-overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:#0a101bc9;color:#e5ffa8;text-align:center;border-radius:12px}.game-overlay strong{font-size:clamp(28px,7vw,58px);letter-spacing:-.05em}.game-overlay span{font-size:14px;color:#e2ecff}.game-overlay button{min-width:110px}.controller-right button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+
+.action-button{padding:0 3px;font-size:12px;flex-shrink:0;white-space:nowrap}.controller-right{min-width:0}
