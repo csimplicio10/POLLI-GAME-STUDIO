@@ -6,7 +6,7 @@
 
 ![Actual studio screenshot](screenshot.png)
 
-Built for consideration under [Pollinations quest #20021](https://github.com/pollinations/pollinations/issues/20021). The source repository is private during development. A test version is hosted on Vercel at https://polli-game-studio.vercel.app. No quest submission, approval or prize is claimed.
+Built for consideration under [Pollinations quest #20021](https://github.com/pollinations/pollinations/issues/20021). The owner has authorized an open-source release. The live studio is hosted on Vercel at https://polli-game-studio.vercel.app. No quest submission, approval or prize is claimed.
 
 ## Run locally
 
@@ -76,7 +76,7 @@ Final local validation: 47/47 Node tests, 25/25 browser checkpoints (Edge, emula
 - Built-in procedural sprite animation and event sound effects, plus optional generated background and narration; no generated sprite sheets or soundtrack. Large media may exceed portable project limits.
 - Scripted tests are not a complete solver, physics engine or human usability study. Mobile layout tested across all five tabs at 390×844, including emulated touch and fullscreen. User screenshots confirmed V2 rendering on Android; V3 physical-device gameplay and broader browser testing remain pending.
 - Race is 2D directional arcade steering, not a 3D kart simulator. Rivals follow waypoints; enemy chasers/shooters use direct pursuit, not obstacle-aware pathfinding. Combat and item mechanics are bounded presets, not arbitrary RPG systems. The mechanics assistant uses deterministic recipes and validated proposals, not a separate model. Local storage depends on browser quota/eviction; export backups. Legacy restore is available but explicit migration with a real previous save was not independently tested.
-- Real OAuth, inference, audio playback from real API output, actual cost and latency need an explicitly authorized balance and live validation. Public source publication and quest submission require approval. No claim of competitive exclusivity or award.
+- Real OAuth, inference, audio playback from real API output, actual cost and latency need an explicitly authorized balance and live validation. Public source release is authorized; quest submission still requires separate approval. No claim of competitive exclusivity or award.
 
 ## License
 
@@ -119,3 +119,15 @@ Android report 2026-12-03: request "faz um jogo com fases estilo pac man" return
 
 ### Evidence and limits
 Run `npm test`, `npm run test:browser`, `node render-benchmark.cjs`. No Pollen spent in this candidate; provider calls in browser tests intercepted. No real inference or mobile performance measured. No repository publication or quest submission authorized. See SUBMISSION.md for readiness gates.
+
+## Public 2D release — gameplay validation and optimization
+
+This release remains exclusively 2D. Compared to candidate commit 057efa8:
+- Platform compiler caps ledge elevation at a height the existing jump physics can reach, with varied seeded layouts. A reference controller approaches from the side, jumps, lands and reaches the exit. Generated platform campaigns optionally recover to at least 3 health between stages (older projects unaffected).
+- Generated combat arenas enable bounded aim assist, respect solid cover and use enemy line of sight. The reference controller routes around obstacles, kites and dodges incoming projectiles. Contact with rival cars in armed races no longer removes player health.
+- Local quality selection runs in the existing Web Worker, tests the original plan and at most two alternate seeds, preserves title/theme/difficulty and explicit genre/counts, chooses a variant only if a replay wins. The UI identifies a locally adjusted map. If none wins or the worker times out, the original preview retains the explicit unverified status. This is not proof of universal solvability or fun, and makes no extra AI requests.
+- Static sprite cache: at most 128 entries, each at most 128 x 128 pixels, with eviction; cached walls, crates, pellets, coins, potions, ghosts and turrets. Animated objects still render dynamically. Wall shading improved. Reference: [MDN Canvas optimization](https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API/Tutorial/Optimizing_canvas).
+- Reproducible `node cache-benchmark.cjs`: actual engine render call CPU submission, 640x400 canvas, 30 warmup and 120 measured frames, five interleaved samples per version on Edge headless (same synthetic static scene). 32 elements median 13.2 ms baseline vs 6.4 ms candidate; 128 elements 60.3 vs 34.0 ms. About 51.5% and 43.6% less CPU submission time respectively. Not GPU completion time, real-device FPS, battery measurement or general speed guarantee.
+- New tests exercise 72 additional generated configurations: twelve each for 3-stage platforms, 8-stage platforms, two-enemy combat, four-enemy combat, adventure and survival (four seeds, three difficulties). The 4-enemy matrix needed local seed adjustment in six cases; all other matrices won without alternate selection. The tests use deterministic reference policies; no paid inference. Existing race and maze matrices remain.
+- Publication security gate: Gitleaks with redacted output, scan tracked history, npm audit, public metadata review. Author uses GitHub noreply metadata. Secret scanning is not a proof that no secret can exist.
+- No real new Pollinations inference in this release; existing authenticated flow remains. No quest submission, reward or approval is claimed. Android physical testing, more complex mechanics, human quality evaluation, full browser coverage, strict CSP enforcement for OAuth and complete modularization remain open.
