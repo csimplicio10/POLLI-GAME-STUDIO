@@ -1,0 +1,27 @@
+const test=require("node:test"),assert=require("node:assert/strict"),E=require("./engine.js"),D=require("./demos.js");
+const copy=()=>E.clone(D.vault);
+test("both handcrafted demos validate",()=>{for(const g of Object.values(D))assert.deepEqual(E.validate(g),g)});
+test("unknown fields rejected",()=>{const g=copy();g.script="alert(1)";assert.throws(()=>E.validate(g))});
+test("no controllable entity rejected",()=>{const g=copy();g.levels[0].entities[0].motion="static";assert.throws(()=>E.validate(g))});
+test("out of bounds rejected",()=>{const g=copy();g.levels[0].entities[0].x=9999;assert.throws(()=>E.validate(g))});
+test("duplicate IDs rejected",()=>{const g=copy();g.levels[0].entities.push(g.levels[0].entities[0]);assert.throws(()=>E.validate(g))});
+test("invalid action rejected",()=>{const g=copy();g.rules[0].actions[0].op="eval";assert.throws(()=>E.validate(g))});
+test("prototype flag rejected",()=>{const g=copy();g.rules[0].actions[1].flag="constructor";assert.throws(()=>E.validate(g))});
+test("nonfinite values rejected",()=>{const g=copy();g.gravity=Infinity;assert.throws(()=>E.validate(g))});
+test("deterministic replay",()=>{const f=()=>E.simulate(copy(),180,()=>({right:true}));const a=f(),b=f();assert.deepEqual(a,b);assert.equal(a.status,"won");assert.equal(a.score,10)});
+test("unlocked flag required",()=>{const g=copy();g.levels[0].entities[1].y=20;const s=E.simulate(g,240,()=>({right:true}));assert.equal(s.status,"playing");assert.equal(s.score,0)});
+test("collectible removed only once",()=>{const s=E.simulate(copy(),80,()=>({right:true}));assert.equal(s.score,10);assert.equal(s.entities.find(e=>e.id==="key").dead,true)});
+test("contact applies health damage",()=>{const g=copy();Object.assign(g.levels[0].entities[2],{x:80,y:180,motion:"static"});const s=E.simulate(g,50,()=>({right:true}));assert.equal(s.health,2)});
+test("health reaches zero and loses",()=>{const g=copy();g.rules[1].actions[0].value=-3;Object.assign(g.levels[0].entities[2],{x:80,y:180,motion:"static"});assert.equal(E.simulate(g,50,()=>({right:true})).status,"lost")});
+test("solid wall blocks motion",()=>{const g=copy();Object.assign(g.levels[0].entities[3],{x:80,y:0,w:20,h:400});const s=E.simulate(g,100,()=>({right:true}));assert.equal(s.entities[0].x,56)});
+test("scene transition resets flags and preserves score",()=>{const g=copy();g.levels.push({...E.clone(g.levels[0]),id:"two"});g.rules[2].actions=[{op:"next"}];const s=E.simulate(g,195,()=>({right:true}));assert.equal(s.level,1);assert.equal(s.score,10);assert.equal(s.flags.unlocked,undefined)});
+test("platform jump moves upward",()=>{let s=E.create(D.jump);for(let i=0;i<90;i++)s=E.step(s,{});const y=s.entities[0].y;s=E.step(s,{up:true});assert.ok(s.entities[0].y<y)});
+test("share roundtrip Unicode",()=>{const g=copy();g.title="Aventura ✨";assert.deepEqual(E.decode(E.encode(g)),g)});
+test("malformed share rejected",()=>assert.throws(()=>E.decode("!!!")));
+test("key rule is edge triggered",()=>{const g=copy();g.rules=[{event:"key",key:"action",actions:[{op:"score",value:1}]}];const s=E.simulate(g,60,()=>({action:true}));assert.equal(s.score,1)});
+test("tick rule repeats deterministically",()=>{const g=copy();g.rules=[{event:"tick",every:10,actions:[{op:"score",value:1}]}];assert.equal(E.simulate(g,60,()=>({})).score,6)});
+test("no mutation of game input",()=>{const g=copy(),before=JSON.stringify(g);E.simulate(g,180,()=>({right:true}));assert.equal(JSON.stringify(g),before)});
+
+test("remote media URLs and SVG rejected",()=>{const g=copy();g.art="https://example.com/art.svg";assert.throws(()=>E.validate(g));g.art="data:image/svg+xml;base64,AAAA";assert.throws(()=>E.validate(g));});
+test("media payloads restricted to expected data formats",()=>{const g=copy();g.art="data:image/jpeg;base64,AAAA";g.audio="data:audio/mpeg;base64,AAAA";assert.deepEqual(E.validate(g),g);g.audio="data:text/html;base64,AAAA";assert.throws(()=>E.validate(g));});
+test("array colors rejected",()=>{const g=copy();g.background=["#142438"];assert.throws(()=>E.validate(g));});
